@@ -1,7 +1,6 @@
-// api/ApiClient.kt
 package com.example.adproject.api
 
-import com.example.adproject.BuildConfig           // ✅ 用你 app 的 BuildConfig
+import com.example.adproject.BuildConfig
 import okhttp3.Interceptor
 import okhttp3.JavaNetCookieJar
 import okhttp3.OkHttpClient
@@ -14,26 +13,28 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
 
-    // ---- Base URL（Gradle 注入，兜底默认值）----
+    // 现有本地默认地址（保持不变，给其它功能继续用）
     private const val DEFAULT_BASE_URL = "http://10.0.2.2:8080/student/"
     private var baseUrl: String = BuildConfig.BASE_URL.ifBlank { DEFAULT_BASE_URL }
 
-    // ---- Cookie ----
-    private val cookieManager = CookieManager().apply {
-        setCookiePolicy(CookiePolicy.ACCEPT_ALL)
-    }
+    // ✅ 新增：云端地址（注意末尾一定要以 / 结尾）
+    private const val DEFAULT_CLOUD_BASE_URL =
+        "http://adproject-backend.southeastasia.cloudapp.azure.com/student/"
+    private val cloudBaseUrl: String =
+        (try { BuildConfig::class.java.getField("CLOUD_BASE_URL").get(null) as? String } catch (_: Exception) { null })
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_CLOUD_BASE_URL
 
-    // ---- 可选：统一鉴权 Token（登录后设置）----
+    private val cookieManager = CookieManager().apply { setCookiePolicy(CookiePolicy.ACCEPT_ALL) }
+
     @Volatile private var authToken: String? = null
     fun updateAuthToken(token: String?) { authToken = token }
 
-    // ---- 日志（只在 Debug 打印）----
     private val logging = HttpLoggingInterceptor().apply {
         level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY
         else HttpLoggingInterceptor.Level.NONE
     }
 
-    // ---- 通用头 ----
     private val headerInterceptor = Interceptor { chain ->
         val b = chain.request().newBuilder()
             .header("Accept", "application/json")
@@ -41,15 +42,6 @@ object ApiClient {
         authToken?.let { b.header("Authorization", "Bearer $it") }
         chain.proceed(b.build())
     }
-
-    // ---- OkHttp / Retrofit ----
-    @Volatile private var okHttp: OkHttpClient = buildClient()
-    @Volatile private var retrofit: Retrofit = buildRetrofit(okHttp, baseUrl)
-
-    @Volatile lateinit var api: ApiService
-        private set
-
-    init { api = retrofit.create(ApiService::class.java) }
 
     private fun buildClient(): OkHttpClient =
         OkHttpClient.Builder()
@@ -68,10 +60,20 @@ object ApiClient {
             .client(client)
             .build()
 
-    // ---- 工具 ----
-    fun clearCookies() {
-        try { cookieManager.cookieStore.removeAll() } catch (_: Exception) {}
+    // 原来的全局 api（本地/默认），其它页面都继续用这个
+    @Volatile private var okHttp: OkHttpClient = buildClient()
+    @Volatile private var retrofit: Retrofit = buildRetrofit(okHttp, baseUrl)
+    @Volatile lateinit var api: ApiService
+        private set
+
+    // ✅ 新增：专供 Recommend 用的云端 api，不影响其它页面
+    val cloudApi: ApiService by lazy {
+        buildRetrofit(buildClient(), cloudBaseUrl).create(ApiService::class.java)
     }
+
+    init { api = retrofit.create(ApiService::class.java) }
+
+    fun clearCookies() { try { cookieManager.cookieStore.removeAll() } catch (_: Exception) {} }
 
     @Synchronized
     fun switchBaseUrl(newBaseUrl: String) {

@@ -35,7 +35,8 @@ class RecommendedActivity : AppCompatActivity(), QuestionHost {
     private val maxRetry = 4
     private val delayMs = 800L
 
-    private val api by lazy { ApiClient.api }
+    // ✅ 仅本页走云端
+    private val api by lazy { ApiClient.cloudApi }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,11 +56,11 @@ class RecommendedActivity : AppCompatActivity(), QuestionHost {
 
         recycler.layoutManager = LinearLayoutManager(this)
         adapter = RecommendedAdapter(mutableListOf()) { item ->
-            openQuestion(item.id)   // ★ 在本页面打开 QuestionFragment
+            openQuestion(item.id)
         }
         recycler.adapter = adapter
 
-        // 底部导航（保持你原有行为）
+        // 底部导航
         findViewById<Button>(R.id.exerciseButton).setOnClickListener {
             startActivity(Intent(this, ExerciseActivity::class.java))
         }
@@ -80,7 +81,6 @@ class RecommendedActivity : AppCompatActivity(), QuestionHost {
         loadRecommendations()
     }
 
-    /** 打开题目（在本页面用 Fragment） */
     private fun openQuestion(questionId: Int) {
         findViewById<View>(R.id.recommendListGroup)?.visibility = View.GONE
         findViewById<View>(R.id.fragmentContainer)?.visibility = View.VISIBLE
@@ -91,7 +91,6 @@ class RecommendedActivity : AppCompatActivity(), QuestionHost {
             .commit()
     }
 
-    /** 触发推荐 -> 轮询拿推荐 ID -> 逐个拉题目详情 */
     private fun loadRecommendations() {
         if (isLoading) return
         isLoading = true
@@ -100,7 +99,8 @@ class RecommendedActivity : AppCompatActivity(), QuestionHost {
 
         lifecycleScope.launch {
             val trigOk = withContext(Dispatchers.IO) {
-                try { val r = api.triggerRecommend()
+                try {
+                    val r = api.triggerRecommend()
                     r.isSuccessful && r.body()?.get("code")?.asInt == 1
                 } catch (_: Exception) { false }
             }
@@ -197,26 +197,14 @@ class RecommendedActivity : AppCompatActivity(), QuestionHost {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
-    // ---------- QuestionHost 实现（推荐页不分页） ----------
+    // ---------- QuestionHost ----------
     override fun getPrevQuestionId(currentId: Int): Int? = null
-
-    override fun getNextQuestionIdOrLoad(currentId: Int, onReady: (Int?) -> Unit) {
-        onReady(null)
-    }
-
+    override fun getNextQuestionIdOrLoad(currentId: Int, onReady: (Int?) -> Unit) { onReady(null) }
     override fun showMainUI() {
         findViewById<View>(R.id.recommendListGroup)?.visibility = View.VISIBLE
         findViewById<View>(R.id.fragmentContainer)?.visibility = View.GONE
     }
-
     override fun onAnswered(questionId: Int, selectedIndex: Int, isCorrect: Boolean) {
-        // 你可以在这里更新推荐项 UI（比如加个已作答标记 / 变更颜色 / 吐司）
-        Toast.makeText(
-            this,
-            if (isCorrect) "该题作答正确" else "该题作答错误",
-            Toast.LENGTH_SHORT
-        ).show()
-        // 示例：如果需要，调用 adapter.updateItem(questionId) 做 UI 标记
-        // adapter.updateItem(questionId) { /* 自己加字段标记 */ }
+        Toast.makeText(this, if (isCorrect) "该题作答正确" else "该题作答错误", Toast.LENGTH_SHORT).show()
     }
 }
